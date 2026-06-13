@@ -14,6 +14,7 @@ from PySide6.QtGui import (
 )
 from src.api.server_api import ServerAPI
 from src.api.auth_api import AuthResult
+from src.utils.i18n import translations as t
 import asyncio
 import sys
 from src.ui.login_dialog import LoginDialog
@@ -92,6 +93,10 @@ class MainWindow(QMainWindow):
         }
         
         self.settings = self.load_settings()
+        
+        # Загружаем язык
+        t.load_language()
+        
         self.game_launcher = GameLauncher(self.settings, self)
         self.current_user = None
         
@@ -116,7 +121,7 @@ class MainWindow(QMainWindow):
             )
 
         # Создаем UI
-        self.setWindowTitle("WoW 3.3.5 Launcher")
+        self.setWindowTitle(t.t("window_title"))
         self.setMinimumSize(1200, 800)
         
         # Фоновое изображение
@@ -161,29 +166,40 @@ class MainWindow(QMainWindow):
             self.update_ui_after_login()
 
         # Инициализация трей-иконки
+        self._tray_actions = {}
         self.tray_icon = QSystemTrayIcon(self)
         self.tray_icon.setIcon(QIcon("assets/images/wow-logo.png"))
-        self.tray_icon.setToolTip("WoW 3.3.5 Launcher")  # Подсказка при наведении
+        self.tray_icon.setToolTip(t.t("tray_tooltip"))  # Подсказка при наведении
         
         # Создаем меню для трей-иконки
         self.tray_menu = QMenu()
         
         # Добавляем пункты меню
-        play_action = QAction("Играть", self)
+        play_action = QAction(t.t("tray_play"), self)
         play_action.triggered.connect(self.launch_game_from_tray)
         self.tray_menu.addAction(play_action)
+        self._tray_actions['play'] = play_action
         
-        restore_action = QAction("Восстановить", self)
+        restore_action = QAction(t.t("tray_restore"), self)
         restore_action.triggered.connect(self.show_normal)
         self.tray_menu.addAction(restore_action)
+        self._tray_actions['restore'] = restore_action
         
-        exit_action = QAction("Выйти", self)
+        exit_action = QAction(t.t("tray_exit"), self)
         exit_action.triggered.connect(self.close)
         self.tray_menu.addAction(exit_action)
+        self._tray_actions['exit'] = exit_action
         
         self.tray_icon.setContextMenu(self.tray_menu)
         self.tray_icon.activated.connect(self.on_tray_icon_activated)
         self.tray_icon.show()  # Показываем иконку сразу
+        
+        # Ссылки на элементы UI для обновления при смене языка
+        self._status_server_title = None
+        self._players_online_title = None
+        self._version_title = None
+        self._tray_actions = {}
+        self._nav_buttons = []
 
     def _load_styles(self):
         """Загрузка стилей"""
@@ -200,7 +216,7 @@ class MainWindow(QMainWindow):
         return self._cached_widgets[name]
 
     def create_content(self):
-        content = Card("НОВОСТИ")
+        content = Card(t.t("news_section"))
         content.setMinimumHeight(400)
         
         # Создаем grid layout для новостей
@@ -210,8 +226,8 @@ class MainWindow(QMainWindow):
         
         # Главная новость (большая карточка слева)
         main_news = self.create_news_card(
-            "Открытие нового сезона",
-            "Встречайте новый сезон арены с обновленной системой рейтинга и наградами!",
+            t.t("news_main_title"),
+            t.t("news_main_text"),
             "main_news.jpg",
             is_main=True
         )
@@ -220,22 +236,16 @@ class MainWindow(QMainWindow):
         # Дополнительные новости (справа)
         news_items = [
             {
-                "title": "Обновление 3.3.5a",
-                "text": "Список изменений и улучшений в новой версии...",
+                "title": t.t("news_update_title"),
+                "text": t.t("news_update_text"),
                 "image": "update_news.jpg",
-                "tag": "ОБНОВЛЕНИЕ"
+                "tag": t.t("news_update_tag")
             },
             {
-                "title": "Турнир на арене",
-                "text": "Регистрация на турнир начинается через...",
+                "title": t.t("news_arena_title"),
+                "text": t.t("news_arena_text"),
                 "image": "arena_news.jpg",
-                "tag": "СОБЫТИЕ"
-            },
-            {
-                "title": "Новые предметы",
-                "text": "В магазине появились новые предметы...",
-                "image": "items_news.jpg",
-                "tag": "МАГАЗИН"
+                "tag": t.t("news_arena_tag")
             }
         ]
         
@@ -270,16 +280,17 @@ class MainWindow(QMainWindow):
         nav.addStretch()
         
         # Кнопки навигации
-        news_btn = self.create_nav_button("Новости", "assets/images/news-icon.svg")
-        ranking_btn = self.create_nav_button("Рейтинг", "assets/images/ranking-icon.svg")
-        shop_btn = self.create_nav_button("Магазин", "assets/images/shop-icon.svg")
+        news_btn = self.create_nav_button(t.t("nav_news"), "assets/images/news-icon.svg")
+        ranking_btn = self.create_nav_button(t.t("nav_ranking"), "assets/images/ranking-icon.svg")
         
         nav.addWidget(news_btn)
         nav.addWidget(ranking_btn)
-        nav.addWidget(shop_btn)
+        
+        # Сохраняем ссылки для обновления при смене языка
+        self._nav_buttons = [news_btn, ranking_btn]
         
         # Кнопка логина/аккаунта
-        self.account_btn = QPushButton("Войти")
+        self.account_btn = QPushButton(t.t("btn_login"))
         self.account_btn.setProperty("class", "login-button")
         self.account_btn.clicked.connect(self.show_login_dialog)
         nav.addWidget(self.account_btn)
@@ -311,8 +322,9 @@ class MainWindow(QMainWindow):
         status_layout.setSpacing(5)
         status_layout.setContentsMargins(*CARD_MARGINS)
         
-        title = self.create_label("СТАТУС СЕРВЕРА", "title")
-        self.status_label = self.create_label("Онлайн", "status-value-online")
+        title = self.create_label(t.t("status_server"), "title")
+        self._status_server_title = title
+        self.status_label = self.create_label(t.t("status_online"), "status-value-online")
         self.realm_name = self.create_label("REALM NAME", "subtitle")
         
         status_layout.addWidget(title)
@@ -328,7 +340,8 @@ class MainWindow(QMainWindow):
         online_layout.setSpacing(5)
         online_layout.setContentsMargins(*CARD_MARGINS)
         
-        online_title = self.create_label("ИГРОКОВ ОНЛАЙН", "title")
+        online_title = self.create_label(t.t("players_online"), "title")
+        self._players_online_title = online_title
         
         self.online_count = self.create_label("1500", "value")
         
@@ -347,7 +360,8 @@ class MainWindow(QMainWindow):
         version_layout.setSpacing(5)
         version_layout.setContentsMargins(*CARD_MARGINS)
         
-        version_title = self.create_label("ВЕРСИЯ", "title")
+        version_title = self.create_label(t.t("version"), "title")
+        self._version_title = version_title
         
         version_number = self.create_label("3.3.5a", "value")
         
@@ -374,7 +388,7 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(0, 0, 0, 0)
         
         # Заголовок секции
-        title = QLabel("Новости")
+        title = QLabel(t.t("news_section"))
         title.setProperty("class", "section-title")
         layout.addWidget(title)
         
@@ -479,7 +493,7 @@ class MainWindow(QMainWindow):
         
         # Кнопка "Подробнее"
         if is_main:
-            more_btn = QPushButton("Подробнее →")
+            more_btn = QPushButton(t.t("news_more"))
             more_btn.setProperty("class", "more-button")
             layout.addWidget(more_btn)
         
@@ -584,13 +598,13 @@ class MainWindow(QMainWindow):
                 
                 # Определяем текст статуса
                 if online:
-                    status_text = "Онлайн"
+                    status_text = t.t("status_online")
                 elif not status.auth_online and not status.world_online:
-                    status_text = "Оффлайн"
+                    status_text = t.t("status_offline")
                 elif not status.auth_online:
-                    status_text = "Auth Оффлайн"
+                    status_text = f"Auth {t.t('status_offline')}"
                 else:
-                    status_text = "World Оффлайн"
+                    status_text = f"World {t.t('status_offline')}"
                 
                 # Обновляем текст и стиль статуса
                 self.status_label.setText(status_text)
@@ -617,7 +631,7 @@ class MainWindow(QMainWindow):
                 # Обновляем тренд
                 self.online_trend.setText(f"↑ {status.players_online} из {status.max_players}")
             else:
-                self.status_label.setText("Недоступен")
+                self.status_label.setText(t.t("status_offline"))
                 self.status_label.setProperty("class", "status-value-offline")
                 self.status_label.style().unpolish(self.status_label)
                 self.status_label.style().polish(self.status_label)
@@ -674,19 +688,19 @@ class MainWindow(QMainWindow):
         
         if self.current_user:
             # Добавляем информацию об аккаунте
-            account_info = QAction(f"Аккаунт: {self.current_user.username}", self)
+            account_info = QAction(f"{t.t('account_prefix')}{self.current_user.username}", self)
             account_info.setEnabled(False)
             menu.addAction(account_info)
             
             menu.addSeparator()
             
             # Кнопка выхода
-            logout = QAction("Выйти", self)
+            logout = QAction(t.t("menu_logout"), self)
             logout.triggered.connect(self.logout)
             menu.addAction(logout)
         else:
             # Кнопка входа
-            login = QAction("Войти", self)
+            login = QAction(t.t("menu_login"), self)
             login.triggered.connect(self.show_login)
             menu.addAction(login)
         
@@ -704,9 +718,9 @@ class MainWindow(QMainWindow):
         self.save_settings()
         
         # Обновляем UI
-        self.account_btn.setText("Войти")
+        self.account_btn.setText(t.t("btn_login"))
         self.account_btn.setMenu(None)
-        self.play_button.setEnabled(False)
+        self.game_button.setEnabled(False)
         self.current_user = None
         
         # Очищаем данные в GameLauncher
@@ -729,14 +743,14 @@ class MainWindow(QMainWindow):
         menu.setProperty("class", "account-menu")
         
         # Добавляем информацию об аккаунте
-        account_info = QAction(f"Аккаунт: {self.current_user.username}", menu)
+        account_info = QAction(f"{t.t('account_prefix')}{self.current_user.username}", menu)
         account_info.setEnabled(False)
         menu.addAction(account_info)
         
         menu.addSeparator()
         
         # Добавляем действия
-        logout = QAction("Выйти", menu)
+        logout = QAction(t.t("menu_logout"), menu)
         logout.triggered.connect(self.logout)
         menu.addAction(logout)
         
@@ -758,8 +772,8 @@ class MainWindow(QMainWindow):
         if not self.game_launcher.validate_game_path(self.settings.get('game', {}).get('path', '')):
             QMessageBox.warning(
                 self,
-                "Ошибка",
-                "Неверный путь к игре. Проверьте настройки."
+                t.t("login_error_title"),
+                t.t("msg_invalid_game_path")
             )
             return
         
@@ -776,8 +790,8 @@ class MainWindow(QMainWindow):
         else:
             QMessageBox.critical(
                 self,
-                "Ошибка",
-                "Не удалось запустить игру. Проверьте настройки и файлы игры."
+                t.t("login_error_title"),
+                t.t("msg_launch_failed")
             )
 
     def show_download_buttons(self):
@@ -785,11 +799,11 @@ class MainWindow(QMainWindow):
         self.play_button.hide()
         
         # Создаем кнопки в футере
-        self.download_button = QPushButton("Скачать клиент")
+        self.download_button = QPushButton(t.t("btn_download_client"))
         self.download_button.setObjectName("download-button")
         self.download_button.clicked.connect(self.start_download)
         
-        self.select_folder_button = QPushButton("Выбрать папку")
+        self.select_folder_button = QPushButton(t.t("btn_select_folder"))
         self.select_folder_button.setObjectName("select-folder-button")
         self.select_folder_button.clicked.connect(self.select_game_folder)
         
@@ -800,7 +814,7 @@ class MainWindow(QMainWindow):
     def show_download_progress(self):
         """Показывает прогресс загрузки"""
         self.game_button.setEnabled(False)
-        self.game_button.setText("Загрузка...")
+        self.game_button.setText(t.t("btn_loading"))
         self.game_button.setProperty("state", "downloading")
         
         # Создаем и добавляем прогресс-бар
@@ -823,10 +837,17 @@ class MainWindow(QMainWindow):
             speed_str = humanize.naturalsize(speed, binary=True) + "/s"
             self.progress_bar.setFormat(f"{status} - {speed_str}")
 
+    def hide_download_progress(self):
+        """Скрывает прогресс загрузки и восстанавливает кнопки"""
+        if hasattr(self, 'progress_bar'):
+            self.progress_bar.deleteLater()
+        self.game_button.setEnabled(True)
+        self.update_game_button_state()
+
     def on_download_error(self, error_msg: str):
         """Обработчик ошибки загрузки"""
         self.hide_download_progress()
-        QMessageBox.critical(self, "Ошибка загрузки", error_msg)
+        QMessageBox.critical(self, t.t("msg_download_error_title"), error_msg)
 
     def setup_game_button(self):
         """Настройка основной кнопки игры/загрузки"""
@@ -850,8 +871,8 @@ class MainWindow(QMainWindow):
             self.show_normal()
             QMessageBox.warning(
                 self,
-                "Ошибка", 
-                "Неверный путь к игре. Проверьте настройки."
+                t.t("login_error_title"), 
+                t.t("msg_invalid_game_path")
             )
             return
             
@@ -876,19 +897,19 @@ class MainWindow(QMainWindow):
             
         if not self.settings['game']['path']:
             # Нет выбранной папки
-            self.game_button.setText("Выбрать папку")
+            self.game_button.setText(t.t("btn_select_folder"))
             self.game_button.setProperty("state", "select")
             self.game_button.clicked.connect(self.select_game_folder)
             
         elif not self.game_launcher.validate_game_path(self.settings['game']['path']):
             # Папка выбрана, но клиент не найден
-            self.game_button.setText("Скачать клиент")
+            self.game_button.setText(t.t("btn_download_client"))
             self.game_button.setProperty("state", "download")
             self.game_button.clicked.connect(self.start_download)
             
         else:
             # Клиент найден
-            self.game_button.setText("Играть")
+            self.game_button.setText(t.t("btn_play"))
             self.game_button.setProperty("state", "play")
             self.game_button.clicked.connect(self.launch_game)
 
@@ -901,13 +922,13 @@ class MainWindow(QMainWindow):
         try:
             self.game_launcher._download_client()
         except Exception as e:
-            QMessageBox.critical(self, "Ошибка", str(e))
+            QMessageBox.critical(self, t.t("login_error_title"), str(e))
             
     def select_game_folder(self):
         """Открывает диалог выбора папки с игрой"""
         path = QFileDialog.getExistingDirectory(
             self,
-            "Выберите папку с игрой"
+            t.t("msg_select_game_folder")
         )
         if path:
             self.settings['game']['path'] = path
@@ -946,6 +967,38 @@ class MainWindow(QMainWindow):
         """Восстанавливает окно из трея"""
         self.showNormal()
         self.activateWindow()
+    
+    def retranslate_ui(self):
+        """重新翻译UI"""
+        # 窗口标题
+        self.setWindowTitle(t.t("window_title"))
+        
+        # 服务器状态卡片
+        if self._status_server_title:
+            self._status_server_title.setText(t.t("status_server"))
+        if self._players_online_title:
+            self._players_online_title.setText(t.t("players_online"))
+        if self._version_title:
+            self._version_title.setText(t.t("version"))
+        
+        # 新闻
+        if hasattr(self, 'news_section_title'):
+            self.news_section_title.setText(t.t("news_section"))
+        
+        # 账户按钮
+        if self.current_user:
+            self.account_btn.setText(self.current_user.username)
+        else:
+            self.account_btn.setText(t.t("btn_login"))
+        
+        # 游戏按钮
+        self.update_game_button_state()
+        
+        # 托盘提示
+        self.tray_icon.setToolTip(t.t("tray_tooltip"))
+        
+        # 更新样式
+        self._load_styles()
 
 class SettingsDialog(QDialog):
     def __init__(self, main_window, parent=None):
@@ -965,9 +1018,8 @@ class SettingsDialog(QDialog):
                 if not self.game_launcher.validate_game_path(path):
                     QMessageBox.warning(
                         self,
-                        "Клиент не найден",
-                        "В указанной папке не найден клиент WoW. "
-                        "После сохранения настроек вам будет предложено скачать его."
+                        t.t("msg_client_not_found_title"),
+                        t.t("msg_client_not_found_text")
                     )
     
     def setup_ui(self):
@@ -977,9 +1029,10 @@ class SettingsDialog(QDialog):
         
         # Создаем вкладки
         tabs = QTabWidget()
-        tabs.addTab(self.create_game_tab(), "Игра")
-        tabs.addTab(self.create_graphics_tab(), "Графика")
-        tabs.addTab(self.create_addons_tab(), "Аддоны")
+        tabs.addTab(self.create_game_tab(), t.t("tab_game"))
+        tabs.addTab(self.create_graphics_tab(), t.t("tab_graphics"))
+        tabs.addTab(self.create_addons_tab(), t.t("tab_addons"))
+        tabs.addTab(self.create_language_tab(), t.t("tab_language"))
         
         layout.addWidget(tabs)
         
@@ -988,12 +1041,12 @@ class SettingsDialog(QDialog):
         buttons.addStretch()
         buttons.setSpacing(10)
         
-        save_btn = QPushButton("Сохранить")
+        save_btn = QPushButton(t.t("btn_save"))
         save_btn.setObjectName("save_button")
         save_btn.setProperty("class", "save-button")
         save_btn.setFixedHeight(40)
         
-        cancel_btn = QPushButton("Отмена")
+        cancel_btn = QPushButton(t.t("btn_cancel"))
         cancel_btn.setObjectName("cancel_button")
         cancel_btn.setProperty("class", "cancel-button")
         cancel_btn.setFixedHeight(40)
@@ -1014,11 +1067,11 @@ class SettingsDialog(QDialog):
         
         # Группа настроек для Linux
         if platform.system().lower() == 'linux':
-            linux_group = QGroupBox("Настройки для Linux")
+            linux_group = QGroupBox(t.t("msg_linux_settings"))
             linux_layout = QVBoxLayout(linux_group)
             
             # Выбор эмулятора
-            runner_label = QLabel("Эмулятор:")
+            runner_label = QLabel(t.t("runner"))
             runner_combo = QComboBox()
             runner_combo.setObjectName("runner_combo")  # Добавляем id для поиска
             runner_combo.setProperty("class", "settings-combobox")
@@ -1026,16 +1079,16 @@ class SettingsDialog(QDialog):
             runner_combo.setCurrentText(self.settings.get('game', {}).get('runner', 'wine'))
             
             # WINEPREFIX
-            prefix_label = QLabel("WINEPREFIX:")
+            prefix_label = QLabel(t.t("wineprefix"))
             prefix_input = QLineEdit()
             prefix_input.setObjectName("prefix_input")  # Добавляем id для поиска
             prefix_input.setProperty("class", "settings-input")
             prefix_input.setText(self.settings.get('game', {}).get('wineprefix', ''))
             
             # Кнопка выбора WINEPREFIX
-            prefix_browse = QPushButton("Обзор")
+            prefix_browse = QPushButton(t.t("btn_browse"))
             prefix_browse.setProperty("class", "browse-button")
-            prefix_browse.clicked.connect(lambda: self.browse_directory(prefix_input, "Выберите WINEPREFIX"))
+            prefix_browse.clicked.connect(lambda: self.browse_directory(prefix_input, t.t("msg_select_wineprefix")))
             
             prefix_layout = QHBoxLayout()
             prefix_layout.addWidget(prefix_input)
@@ -1049,30 +1102,30 @@ class SettingsDialog(QDialog):
             layout.addWidget(linux_group)
         
         # Путь к игре
-        path_label = QLabel("Путь к игре:")
+        path_label = QLabel(t.t("game_path"))
         path_input = QLineEdit()
         path_input.setObjectName("game_path")  # Добавляем id для поиска
         path_input.setProperty("class", "settings-input")
         path_input.setText(self.settings.get('game', {}).get('path', ''))
         
         # Кнопка выбора пути
-        path_browse = QPushButton("Обзор")
+        path_browse = QPushButton(t.t("btn_browse"))
         path_browse.setProperty("class", "browse-button")
-        path_browse.clicked.connect(lambda: self.browse_directory(path_input, "Выберите папку с игрой"))
+        path_browse.clicked.connect(lambda: self.browse_directory(path_input, t.t("msg_select_game_folder")))
         
         path_layout = QHBoxLayout()
         path_layout.addWidget(path_input)
         path_layout.addWidget(path_browse)
         
         # Реалм-лист
-        realmlist_label = QLabel("Реалм-лист:")
+        realmlist_label = QLabel(t.t("realmlist"))
         realmlist_input = QLineEdit()
         realmlist_input.setObjectName("realmlist_input")  # Добавляем id для поиска
         realmlist_input.setProperty("class", "settings-input")
         realmlist_input.setText(self.settings.get('game', {}).get('realmlist', 'logon.server.com'))
         
         # Параметры запуска
-        launch_label = QLabel("Параметры запуска:")
+        launch_label = QLabel(t.t("launch_options"))
         launch_input = QLineEdit()
         launch_input.setObjectName("launch_options")  # Добавляем id для поиска
         launch_input.setProperty("class", "settings-input")
@@ -1095,18 +1148,18 @@ class SettingsDialog(QDialog):
         self.resolution = QComboBox()
         self.resolution.addItems(["1920x1080", "1600x900", "1366x768"])
         self.resolution.setProperty("class", "settings-combobox")
-        layout.addWidget(QLabel("Разрешение:"))
+        layout.addWidget(QLabel(t.t("resolution")))
         layout.addWidget(self.resolution)
         
         # Качество графики
         self.graphics = QComboBox()
-        self.graphics.addItems(["Низкое", "Среднее", "Высокое", "Ультра"])
+        self.graphics.addItems([t.t("quality_low"), t.t("quality_medium"), t.t("quality_high"), t.t("quality_very_high")])
         self.graphics.setProperty("class", "settings-combobox")
-        layout.addWidget(QLabel("Качество графики:"))
+        layout.addWidget(QLabel(t.t("graphics_quality")))
         layout.addWidget(self.graphics)
         
         # Оконный режим
-        self.windowed = QCheckBox("Оконный режим")
+        self.windowed = QCheckBox(t.t("msg_windowed_mode"))
         self.windowed.setProperty("class", "settings-checkbox")
         layout.addWidget(self.windowed)
         
@@ -1116,7 +1169,30 @@ class SettingsDialog(QDialog):
     def create_addons_tab(self):
         tab = QWidget()
         layout = QVBoxLayout(tab)
-        layout.addWidget(QLabel("Список аддонов появится в следующем обновлении"))
+        layout.addWidget(QLabel(t.t("addons_placeholder")))
+        layout.addStretch()
+        return tab
+    
+    def create_language_tab(self):
+        """创建语言设置选项卡"""
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        
+        # 语言选择
+        self.language_combo = QComboBox()
+        self.language_combo.setProperty("class", "settings-combobox")
+        for lang in t.available_languages():
+            self.language_combo.addItem(t.lang_name(lang), lang)
+        
+        # 设置当前语言
+        current = t.current_language()
+        for i in range(self.language_combo.count()):
+            if self.language_combo.itemData(i) == current:
+                self.language_combo.setCurrentIndex(i)
+                break
+        
+        layout.addWidget(QLabel(t.t("settings_language")))
+        layout.addWidget(self.language_combo)
         layout.addStretch()
         return tab
     
@@ -1134,7 +1210,7 @@ class SettingsDialog(QDialog):
         return layout
     
     def browse_path(self, line_edit):
-        path = QFileDialog.getExistingDirectory(self, "Выберите папку")
+        path = QFileDialog.getExistingDirectory(self, t.t("msg_select_folder"))
         if path:
             line_edit.setText(path) 
 
@@ -1154,8 +1230,8 @@ class SettingsDialog(QDialog):
                 if not self.game_launcher.validate_game_path(game_path):
                     if QMessageBox.question(
                         self,
-                        "Клиент не найден",
-                        "В указанной папке не найден клиент WoW. Хотите скачать его?",
+                        t.t("msg_client_not_found_title"),
+                        t.t("msg_download_question"),
                         QMessageBox.Yes | QMessageBox.No
                     ) == QMessageBox.Yes:
                         self.accept()  # Закрываем настройки
@@ -1170,7 +1246,7 @@ class SettingsDialog(QDialog):
             # Если изменился реалм-лист или путь к игре, обновляем файл
             if (realmlist != old_realmlist or game_path != old_path) and game_path:
                 if not self.game_launcher.update_realmlist(game_path, realmlist):
-                    raise Exception("Не удалось обновить realmlist.wtf")
+                    raise Exception(t.t("msg_realmlist_error"))
             
             # Параметры запуска
             launch_options = game_tab.findChild(QLineEdit, "launch_options").text()
@@ -1187,7 +1263,14 @@ class SettingsDialog(QDialog):
             # Сохраняем настройки
             self.main_window.settings = self.settings
             self.main_window.save_settings()
+            
+            # 应用语言设置
+            selected_lang = self.language_combo.currentData()
+            if selected_lang:
+                t.set_language(selected_lang)
+                self.main_window.retranslate_ui()
+            
             self.accept()
             
         except Exception as e:
-            QMessageBox.critical(self, "Ошибка", f"Не удалось сохранить настройки: {str(e)}")
+            QMessageBox.critical(self, t.t("login_error_title"), f"Не удалось сохранить настройки: {str(e)}")

@@ -4,6 +4,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt, Signal, QObject
 from pathlib import Path
+from src.utils.i18n import translations as t
 import humanize
 
 class DownloadSignals(QObject):
@@ -23,7 +24,7 @@ class DownloadDialog(QDialog):
         self.signals.error.connect(self.on_error)
         
     def setup_ui(self):
-        self.setWindowTitle("Загрузка клиента")
+        self.setWindowTitle(t.t("download_title"))
         self.setFixedSize(400, 200)
         
         layout = QVBoxLayout(self)
@@ -31,7 +32,7 @@ class DownloadDialog(QDialog):
         layout.setContentsMargins(20, 20, 20, 20)
         
         # Заголовок
-        self.status_label = QLabel("Подготовка к загрузке...")
+        self.status_label = QLabel(t.t("download_preparing"))
         self.status_label.setAlignment(Qt.AlignCenter)
         layout.addWidget(self.status_label)
         
@@ -45,8 +46,8 @@ class DownloadDialog(QDialog):
         info_widget = QWidget()
         info_layout = QHBoxLayout(info_widget)
         
-        self.speed_label = QLabel("Скорость: 0 MB/s")
-        self.time_label = QLabel("Осталось: --:--")
+        self.speed_label = QLabel(t.t("download_speed", speed="0 MB/s"))
+        self.time_label = QLabel(t.t("download_remaining", time="--:--"))
         
         info_layout.addWidget(self.speed_label)
         info_layout.addWidget(self.time_label)
@@ -57,10 +58,10 @@ class DownloadDialog(QDialog):
         button_widget = QWidget()
         button_layout = QHBoxLayout(button_widget)
         
-        self.pause_button = QPushButton("Пауза")
+        self.pause_button = QPushButton(t.t("download_pause"))
         self.pause_button.clicked.connect(self.toggle_pause)
         
-        self.cancel_button = QPushButton("Отмена")
+        self.cancel_button = QPushButton(t.t("download_cancel"))
         self.cancel_button.clicked.connect(self.cancel_download)
         
         button_layout.addWidget(self.pause_button)
@@ -75,21 +76,21 @@ class DownloadDialog(QDialog):
         
         # Обновляем скорость
         speed_str = humanize.naturalsize(speed, binary=True) + "/s"
-        self.speed_label.setText(f"Скорость: {speed_str}")
+        self.speed_label.setText(t.t("download_speed", speed=speed_str))
         
         # Расчет оставшегося времени
         if speed > 0:
             remaining = (100 - progress) / (progress / self.start_time)
             time_str = humanize.naturaltime(remaining)
-            self.time_label.setText(f"Осталось: {time_str}")
+            self.time_label.setText(t.t("download_remaining", time=time_str))
             
     def toggle_pause(self):
         """Пауза/продолжение загрузки"""
-        if self.pause_button.text() == "Пауза":
-            self.pause_button.setText("Продолжить")
+        if self.pause_button.text() == t.t("download_pause"):
+            self.pause_button.setText(t.t("download_resume"))
             # TODO: Реализовать паузу
         else:
-            self.pause_button.setText("Пауза")
+            self.pause_button.setText(t.t("download_pause"))
             # TODO: Реализовать продолжение
             
     def cancel_download(self):
@@ -99,10 +100,10 @@ class DownloadDialog(QDialog):
         
     def on_finished(self):
         """Обработчик завершения загрузки"""
-        self.status_label.setText("Загрузка завершена")
+        self.status_label.setText(t.t("download_finished"))
         self.accept()
         
     def on_error(self, message: str):
         """Обработчик ошибки"""
-        self.status_label.setText(f"Ошибка: {message}")
+        self.status_label.setText(t.t("download_error", message=message))
         self.reject() 

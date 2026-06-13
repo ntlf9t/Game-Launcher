@@ -9,13 +9,14 @@
     },
     "graphics": {
         "resolution": "1920x1080",
-        "quality": "\u041d\u0438\u0437\u043a\u043e\u0435",
+        "quality": "Низкое",
         "windowed": false
     },
     "auth": {
-        "username": "FARKADI",
-        "account_id": 1,
+        "username": null,
+        "account_id": null,
         "auto_login": false,
         "saved_password": ""
-    }
+    },
+    "language": "zh_CN"
 }

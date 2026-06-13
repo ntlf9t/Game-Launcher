@@ -6,6 +6,7 @@ import platform
 import shutil
 import json
 from PySide6.QtCore import QObject, Signal
+from src.utils.i18n import translations as t
 from src.utils.torrent_manager import TorrentManager
 
 class GameLauncherSignals(QObject):
@@ -210,7 +211,7 @@ class GameLauncher:
                     elif runner == 'crossover':
                         cmd = ['crossover', exe_path] + launch_options
                     else:
-                        raise RuntimeError(f"Неизвестный эмулятор: {runner}")
+                        raise RuntimeError(t.t("msg_unknown_runner", runner=runner))
                       
                     # Добавляем переменные окружения для Wine
                     env = os.environ.copy()
@@ -312,11 +313,11 @@ class GameLauncher:
         """Запускает загрузку клиента"""
         try:
             if not self.torrent_path.exists():
-                raise RuntimeError("Торрент файл не найден")
+                raise RuntimeError(t.t("msg_torrent_not_found"))
 
             # Проверяем свободное место
             if not self._check_free_space(self.settings['game']['path']):
-                raise RuntimeError("Недостаточно свободного места")
+                raise RuntimeError(t.t("msg_insufficient_space"))
 
             # Создаем директорию если её нет
             Path(self.settings['game']['path']).mkdir(parents=True, exist_ok=True)
